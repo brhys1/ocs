@@ -7,6 +7,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.model_selection import train_test_split
+from sklearn.metrics import f1_score, classification_report, confusion_matrix
 
 
 
@@ -47,7 +48,7 @@ foods = ['Bakery',
 'Training Table Expense',
 'Domestic Travel Meals',
 'Foreign Travel Meals',
-'Hosting'
+'Hosting',
 'Bakery Non-Store', 
 'Conference Meals - Internal', 
 'Conference Meals - External', 
@@ -64,12 +65,15 @@ df_labeled = (
     ])
 )
 
+count_food = df_labeled.filter(pl.col("is_food") == True).select(pl.len()).collect().item()
+print(count_food)
+
 pdf = (df_labeled.with_columns( 
-        pl.col("Voucher ID").hash(seed=42).mod(40).alias("bucket"))
-        .filter(pl.col("bucket") == 0) # ~1% sample 
+        pl.col("Voucher ID").hash(seed=42).mod(50).alias("bucket"))
+        .filter(pl.col("bucket").is_in((0, 1, 2, 3, 4))) # ~1% sample 
         .collect() 
     ).to_pandas()
-pdf['text'] = ( pdf["Voucher Line Descr"].fillna("") + " " + pdf['Account Descr'].fillna("") ) 
+pdf['text'] = ( pdf["Voucher Line Descr"].fillna("") + " " + pdf["Vendor Name1"].fillna("") + " " + pdf['Account Descr'].fillna("") ) 
 
 X = pdf['text'] 
 y = pdf['is_food'] 
@@ -88,5 +92,21 @@ model = Pipeline([
 
 model.fit(X_train, y_train)
 print("Validation accuracy:", model.score(X_test, y_test))
+
+y_pred = model.predict(X_test)
+
+# 2. Calculate the specific F1 Score for the "Food" class (1)
+# 'binary' calculates F1 for the positive class (is_food=1)
+f1 = f1_score(y_test, y_pred, average='binary')
+print(f"F1 Score (Food Class): {f1:.4f}")
+
+# 3. (Recommended) Print a full report to see Precision vs. Recall
+# This helps you see if you are missing food items (low recall) or over-classifying (low precision)
+print("\nClassification Report:")
+print(classification_report(y_test, y_pred, target_names=['Non-Food', 'Food']))
+
+# 4. (Optional) Confusion Matrix to see exact counts of errors
+print("\nConfusion Matrix:")
+print(confusion_matrix(y_test, y_pred))
 
 joblib.dump(model, "food_classifier.pkl")
